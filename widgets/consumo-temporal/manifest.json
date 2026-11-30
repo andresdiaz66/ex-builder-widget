@@ -1,0 +1,15 @@
+{
+  "name": "consumo-temporal",
+  "label": "Consumo temporal por manzana",
+  "type": "widget",
+  "version": "1.0.0",
+  "exbVersion": "1.15.0",
+  "author": "SDHT - Andres Diaz Guzman",
+  "description": "Consumo promedio de servicios publicos por manzana",
+  "dependency": [
+    "jimu-arcgis"
+  ],
+  "translatedLocales": [
+    "es"
+  ]
+}
