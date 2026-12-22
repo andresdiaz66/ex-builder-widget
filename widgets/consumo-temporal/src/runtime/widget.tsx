@@ -3,7 +3,7 @@
 // company: Secretaria Distrital del Habitat
 // Description: Widgwet que representa los consumos promedio de servicios publicos por manzana 
 // input requirements: Geoservicios tipo Feature Layer
-// last date: 30/11/206
+// last date: 18/11/206
 //****************************************************************************************
 import { React, type AllWidgetProps } from 'jimu-core'
 import {
@@ -20,25 +20,59 @@ import './style.css'
 
 const { useState, useEffect, useRef, useCallback } = React
 
+type Servicio = 'energia' | 'gas' | 'acueducto'
+type Clase = 'residencial' | 'comercial' | 'industrial' | 'oficial' | 'especial'
+
 const SERVICE_URL =
   'https://serversig.habitatbogota.gov.co/arcgis/rest/services/SDHT_Direccion_Servicios_Publicos/SDHT_DSP_ConsumoPromedio_ServiciosPublicos/FeatureServer'
 const UPL_URL =
   'https://serversig.habitatbogota.gov.co/arcgis/rest/services/BDGC_SDHT/IDECA_Entidad_Territorial/FeatureServer/1'
-  
-const TABLES = {
 
-  energia: {
-    residencial: `${SERVICE_URL}/4`,
-    comercial: `${SERVICE_URL}/3`
+
+const TABLES: Record<Servicio, Partial<Record<Clase, string>>> = {
+  acueducto: {
+    residencial: `${SERVICE_URL}/2`,
+    comercial: `${SERVICE_URL}/1`,
+    especial: `${SERVICE_URL}/7`,
+    industrial: `${SERVICE_URL}/8`,
+    oficial: `${SERVICE_URL}/9`
   },
   gas: {
     residencial: `${SERVICE_URL}/6`,
-    comercial: `${SERVICE_URL}/5`
+    comercial: `${SERVICE_URL}/5`,
+    industrial: `${SERVICE_URL}/12`
   },
-   acueducto: {
-    residencial: `${SERVICE_URL}/2`,
-    comercial: `${SERVICE_URL}/1`
+  energia: {
+    residencial: `${SERVICE_URL}/4`,
+    comercial: `${SERVICE_URL}/3`,
+    industrial: `${SERVICE_URL}/10`,
+    oficial: `${SERVICE_URL}/11`
   }
+}
+
+
+const ORDEN_CLASES: Clase[] = [
+  'residencial',
+  'comercial',
+  'industrial',
+  'oficial',
+  'especial'
+]
+
+const ETIQUETAS_CLASE: Record<Clase, string> = {
+  residencial: 'Residencial',
+  comercial: 'Comercial',
+  industrial: 'Industrial',
+  oficial: 'Oficial',
+  especial: 'Especial'
+}
+
+const obtenerClasesDisponibles = (servicio: Servicio): Clase[] => {
+  return ORDEN_CLASES.filter(c => TABLES[servicio][c] !== undefined)
+}
+
+const obtenerUrlTabla = (servicio: Servicio, clase: Clase): string | undefined => {
+  return TABLES[servicio][clase]
 }
 
 const MANZANAS_URL = `${SERVICE_URL}/0`
@@ -53,41 +87,47 @@ const COLORES_RANGOS = [
 
 const NEUTRAL_COLOR = [210, 210, 210, 100]
 
-const SIMBOLOGIA = {
+interface ConfiguracionSimbologia {
+  unidad: string
+  limites: number[]
+}
+
+type SimbologiaServicio =
+  { comercial: ConfiguracionSimbologia } &
+  Partial<Record<Clase, ConfiguracionSimbologia>>
+
+
+const SIMBOLOGIA: Record<Servicio, SimbologiaServicio> = {
   acueducto: {
-    residencial: {
-      unidad: 'm³',
-      limites: [18, 26, 45, 109]
-    },
-    comercial: {
-      unidad: 'm³',
-      limites: [170, 710, 1700, 2900]
-    }
+    residencial: {unidad: 'm³',limites: [18, 26, 45, 109]},
+    comercial: {unidad: 'm³',limites: [170, 710, 1700, 2900]},
+    industrial: {unidad: 'm³', limites: [245,875,2000,6800] },
+    oficial: { unidad: 'm³', limites: [165,515,1085,2305] },
+	especial: { unidad: 'm³', limites: [150,300,900,3000] }
   },
   energia: {
-    residencial: {
-      unidad: 'kWh',
-      limites: [140, 240, 750, 4000]
-    },
-    comercial: {
-      unidad: 'kWh',
-      limites: [2000, 5000, 10000, 20000]
-    }
+    residencial: {unidad: 'kWh',limites: [140, 240, 750, 4000]},
+    comercial: {unidad: 'kWh',limites: [2000, 5000, 10000, 20000]},
+    industrial: { unidad: 'kWh', limites: [160,754,4050,13000] },
+    oficial: { unidad: 'kWh', limites: [115,300,450,930] }    
   },
   gas: {
-    residencial: {
-      unidad: 'm³',
-      limites: [10, 20, 50, 150]
-    },
-    comercial: {
-      unidad: 'm³',
-      limites: [500, 2500, 7000, 15000]
-    }
+    residencial: {unidad: 'm³',limites: [10, 20, 50, 150]},
+    comercial: {unidad: 'm³',limites: [500, 2500, 7000, 15000]},
+    industrial: { unidad: 'm³', limites: [6000,15000,30000,50000] }
   }
 }
 
-const obtenerConfiguracion = (servicio: Servicio, clase: Clase) => {
-  return SIMBOLOGIA[servicio][clase]
+const obtenerConfiguracion = (
+  servicio: Servicio,
+  clase: Clase
+): ConfiguracionSimbologia => {
+  const configuracion = SIMBOLOGIA[servicio][clase]
+
+  if (configuracion) return configuracion
+
+
+  return SIMBOLOGIA[servicio].comercial
 }
 
 const obtenerIndiceRango = (
@@ -124,10 +164,7 @@ const obtenerEtiquetaRango = (
 }
 
 const BATCH_SIZE = 200
-const MAX_VISIBLE_FEATURES = 2000
-
-type Servicio =  | 'energia' | 'gas' | 'acueducto'
-type Clase = 'residencial' | 'comercial'
+const MAX_VISIBLE_FEATURES = 6000
 
 interface ManzanaCache {
   codman: string
@@ -189,7 +226,21 @@ const Widget = (props: AllWidgetProps<any>) => {
 
   const requestId = useRef(0)
 
-  const activeTableUrl = TABLES[servicio][clase]
+  const activeTableUrl = obtenerUrlTabla(servicio, clase)
+
+  const clasesDisponibles = obtenerClasesDisponibles(servicio)
+
+  const configuracionActual = obtenerConfiguracion(servicio, clase)
+
+
+  const handleServicioChange = (nuevoServicio: Servicio) => {
+    setReproduciendo(false)
+    setServicio(nuevoServicio)
+
+    if (!obtenerClasesDisponibles(nuevoServicio).includes(clase)) {
+      setClase('residencial')
+    }
+  }
 
   // ---------------------------------------------------------
   // Obtener la instancia del mapa
@@ -203,65 +254,66 @@ const Widget = (props: AllWidgetProps<any>) => {
   // Obtener las UPL
   // ---------------------------------------------------------
 
-useEffect(() => {
-  let cancelado = false
+  useEffect(() => {
+    let cancelado = false
 
-  const cargarUPL = async () => {
-    try {
-      const uplLayer = new FeatureLayer({
-        url: UPL_URL,
-        outFields: ['codigo_upl', 'nombre']
-      })
+    const cargarUPL = async () => {
+      try {
+        const uplLayer = new FeatureLayer({
+          url: UPL_URL,
+          outFields: ['codigo_upl', 'nombre']
+        })
 
-      await uplLayer.load()
+        await uplLayer.load()
 
-      const query = uplLayer.createQuery()
-      query.where = '1=1'
-      query.outFields = ['codigo_upl', 'nombre']
-      query.returnGeometry = true
-      query.orderByFields = ['nombre ASC']
+        const query = uplLayer.createQuery()
+        query.where = '1=1'
+        query.outFields = ['codigo_upl', 'nombre']
+        query.returnGeometry = true
+        query.orderByFields = ['nombre ASC']
 
-      const resultado = await uplLayer.queryFeatures(query)
+        const resultado = await uplLayer.queryFeatures(query)
 
-      if (cancelado) return
+        if (cancelado) return
 
-      const opciones: UPL[] = resultado.features
-  .filter(feature => {
-    const codigo = feature.attributes.codigo_upl
-    const nombre = feature.attributes.nombre
-    const geometria = feature.geometry
+        const opciones: UPL[] = resultado.features
+          .filter(feature => {
+            const codigo = feature.attributes.codigo_upl
+            const nombre = feature.attributes.nombre
+            const geometria = feature.geometry
 
-    return codigo != null && nombre != null && geometria != null
-  })
-  .map(feature => ({
-    codigo: String(feature.attributes.codigo_upl).trim(),
-    nombre: String(feature.attributes.nombre).trim(),
-    geometry: feature.geometry
-  }))
+            return codigo != null && nombre != null && geometria != null
+          })
+          .map(feature => ({
+            codigo: String(feature.attributes.codigo_upl).trim(),
+            nombre: String(feature.attributes.nombre).trim(),
+            geometry: feature.geometry
+          }))
 
+        setUpls(opciones)
 
-
-setUpls(opciones)
-
-    } catch (error) {
-      console.error('[Consumo] Error cargando UPL:', error)
+      } catch (error) {
+        console.error('[Consumo] Error cargando UPL:', error)
+      }
     }
-  }
 
-  cargarUPL()
+    cargarUPL()
 
-  return () => {
-    cancelado = true
-  }
-}, [])
-
-
+    return () => {
+      cancelado = true
+    }
+  }, [])
 
   // ---------------------------------------------------------
   // Inicializar capas de consulta
   // ---------------------------------------------------------
 
   useEffect(() => {
+
+    if (!activeTableUrl) {
+      setMensaje('La combinación de servicio y clase no tiene tabla asociada.')
+      return
+    }
 
     const manzanas = new FeatureLayer({
       url: MANZANAS_URL,
@@ -286,15 +338,15 @@ setUpls(opciones)
     let cancelled = false
 
     const loadPeriods = async () => {
-  try {
-    setCargando(true)
-    setMensaje('Validando acceso al servicio...')
+      try {
+        setCargando(true)
+        setMensaje('Validando acceso al servicio...')
 
-    await esriId.getCredential(SERVICE_URL)
+        await esriId.getCredential(SERVICE_URL)
 
-    setMensaje('Consultando periodos disponibles...')
+        setMensaje('Consultando periodos disponibles...')
 
-    await tabla.load()
+        await tabla.load()
 
         if (cancelled) return
 
@@ -344,630 +396,582 @@ setUpls(opciones)
   }, [activeTableUrl])
 
   // ---------------------------------------------------------
-  // Inicializar GraphicsLayer en el mapa
+  // Inicializar capas gráficas en el mapa
   // ---------------------------------------------------------
 
+  useEffect(() => {
 
+    if (!jimuMapView) return
 
-// ---------------------------------------------------------
-// Inicializar capas gráficas en el mapa
-// ---------------------------------------------------------
+    const view = jimuMapView.view
 
-useEffect(() => {
+    const graphicsLayer = new GraphicsLayer({
+      title: 'Consumo promedio por manzana',
+      listMode: 'show'
+    })
 
-  if (!jimuMapView) return
+    const uplBoundaryLayer = new GraphicsLayer({
+      title: 'Límite UPL seleccionada',
+      listMode: 'hide'
+    })
 
-  const view = jimuMapView.view
+    graphicsLayerRef.current = graphicsLayer
+    uplBoundaryLayerRef.current = uplBoundaryLayer
 
-  
-  const graphicsLayer = new GraphicsLayer({
-    title: 'Consumo promedio por manzana',
-    listMode: 'show'
-  })
+    view.map.add(graphicsLayer)
+    view.map.add(uplBoundaryLayer)
 
-  
-  const uplBoundaryLayer = new GraphicsLayer({
-    title: 'Límite UPL seleccionada',
-    listMode: 'hide'
-  })
+    return () => {
 
-  graphicsLayerRef.current = graphicsLayer
-  uplBoundaryLayerRef.current = uplBoundaryLayer
+      view.map.remove(uplBoundaryLayer)
+      view.map.remove(graphicsLayer)
 
-  view.map.add(graphicsLayer)
-  view.map.add(uplBoundaryLayer)
+      graphicsLayerRef.current = null
+      uplBoundaryLayerRef.current = null
 
-  return () => {
-
-    view.map.remove(uplBoundaryLayer)
-    view.map.remove(graphicsLayer)
-
-    graphicsLayerRef.current = null
-    uplBoundaryLayerRef.current = null
-
-  }
-
-}, [jimuMapView])
-
-// ---------------------------------------------------------
-// Dibujar límite de la UPL seleccionada
-// ---------------------------------------------------------
-
-useEffect(() => {
-
-  const layer = uplBoundaryLayerRef.current
-
-  if (!layer) return
-
-  
-  layer.removeAll()
-
-  
-  if (uplSeleccionada === 'TODAS') return
-
-  const upl = upls.find(
-    item => item.codigo === uplSeleccionada
-  )
-
-  if (!upl || !upl.geometry) return
-
-  const graphic = new Graphic({
-
-    geometry: upl.geometry,
-
-    symbol: {
-      type: 'simple-fill',
-      color: [0, 0, 0, 0],
-      outline: {
-        type: 'simple-line',
-        color: [255, 128, 0, 255],
-        width: 2.5,
-        style: 'solid'
-      }
-    } as __esri.SimpleFillSymbolProperties,
-
-    attributes: {
-      codigo_upl: upl.codigo,
-      nombre_upl: upl.nombre
     }
 
-  })
+  }, [jimuMapView])
 
-  layer.add(graphic)
+  // ---------------------------------------------------------
+  // Dibujar límite de la UPL seleccionada
+  // ---------------------------------------------------------
 
-  
+  useEffect(() => {
 
-}, [uplSeleccionada, upls, jimuMapView])
+    const layer = uplBoundaryLayerRef.current
+
+    if (!layer) return
+
+    layer.removeAll()
+
+    if (uplSeleccionada === 'TODAS') return
+
+    const upl = upls.find(
+      item => item.codigo === uplSeleccionada
+    )
+
+    if (!upl || !upl.geometry) return
+
+    const graphic = new Graphic({
+
+      geometry: upl.geometry,
+
+      symbol: {
+        type: 'simple-fill',
+        color: [0, 0, 0, 0],
+        outline: {
+          type: 'simple-line',
+          color: [255, 128, 0, 255],
+          width: 2.5,
+          style: 'solid'
+        }
+      } as __esri.SimpleFillSymbolProperties,
+
+      attributes: {
+        codigo_upl: upl.codigo,
+        nombre_upl: upl.nombre
+      }
+
+    })
+
+    layer.add(graphic)
+
+  }, [uplSeleccionada, upls, jimuMapView])
 
   // ---------------------------------------------------------
   // Obtener geometrías de las manzanas visibles
   // ---------------------------------------------------------
 
-  
-const getVisibleManzanas = async (
-  layer: __esri.FeatureLayer,
-  view: __esri.MapView,
-  selectedUpl: string,
-  uplOptions: UPL[]
-): Promise<Array<{ oid: number, codman: string, geometry: __esri.Geometry }>> => {
+  const getVisibleManzanas = async (
+    layer: __esri.FeatureLayer,
+    view: __esri.MapView,
+    selectedUpl: string,
+    uplOptions: UPL[]
+  ): Promise<Array<{ oid: number, codman: string, geometry: __esri.Geometry }>> => {
 
- 
-  await layer.load()
- 
-  await projection.load()
+    await layer.load()
 
-  let geometriaConsulta: __esri.Geometry | null = null
+    await projection.load()
 
-  if (selectedUpl !== 'TODAS') {
-    const upl = uplOptions.find(item => item.codigo === selectedUpl)
+    let geometriaConsulta: __esri.Geometry | null = null
 
-    if (!upl) {
-      throw new Error('No se encontró la geometría de la UPL seleccionada.')
+    if (selectedUpl !== 'TODAS') {
+      const upl = uplOptions.find(item => item.codigo === selectedUpl)
+
+      if (!upl) {
+        throw new Error('No se encontró la geometría de la UPL seleccionada.')
+      }
+
+      const extentEnUPL = projection.project(
+        view.extent,
+        upl.geometry.spatialReference
+      ) as __esri.Geometry | null
+
+      if (!extentEnUPL) {
+        throw new Error('No fue posible proyectar la extensión del mapa al sistema de coordenadas de la UPL.')
+      }
+
+      const interseccion = geometryEngine.intersect(
+        upl.geometry,
+        extentEnUPL
+      ) as __esri.Geometry | null
+
+      if (!interseccion) {
+        console.info('[Consumo] La extensión visible no intersecta la UPL.')
+        return []
+      }
+
+      geometriaConsulta = projection.project(
+        interseccion,
+        layer.spatialReference
+      ) as __esri.Geometry | null
+    } else {
+      geometriaConsulta = projection.project(
+        view.extent,
+        layer.spatialReference
+      ) as __esri.Geometry | null
     }
 
-    
-    const extentEnUPL = projection.project(
-      view.extent,
-      upl.geometry.spatialReference
-    ) as __esri.Geometry | null
-
-    if (!extentEnUPL) {
-      throw new Error('No fue posible proyectar la extensión del mapa al sistema de coordenadas de la UPL.')
+    if (!geometriaConsulta) {
+      throw new Error('No fue posible preparar la geometría espacial de consulta.')
     }
 
-    const interseccion = geometryEngine.intersect(
-      upl.geometry,
-      extentEnUPL
-    ) as __esri.Geometry | null
+    const query = layer.createQuery()
+    query.where = '1=1'
+    query.geometry = geometriaConsulta
+    query.spatialRelationship = 'intersects'
+    query.returnGeometry = false
 
-    if (!interseccion) {
-      console.info('[Consumo] La extensión visible no intersecta la UPL.')
+    const objectIds = await layer.queryObjectIds(query)
+
+    if (!objectIds || objectIds.length === 0) {
+      console.warn('[Consumo] No hay manzanas en el área visible.')
       return []
     }
 
-   
-    geometriaConsulta = projection.project(
-      interseccion,
-      layer.spatialReference
-    ) as __esri.Geometry | null
-  } else {
-    geometriaConsulta = projection.project(
-      view.extent,
-      layer.spatialReference
-    ) as __esri.Geometry | null
-  }
+    if (objectIds.length > MAX_VISIBLE_FEATURES) {
+      throw new Error(
+        `Hay ${objectIds.length} manzanas en el área visible. Acérquese en el mapa para consultar un área menor.`
+      )
+    }
 
-  if (!geometriaConsulta) {
-    throw new Error('No fue posible preparar la geometría espacial de consulta.')
-  }
-
-  const query = layer.createQuery()
-  query.where = '1=1'
-  query.geometry = geometriaConsulta
-  query.spatialRelationship = 'intersects'
-  query.returnGeometry = false
-
-  const objectIds = await layer.queryObjectIds(query)
-
-  
-
-  if (!objectIds || objectIds.length === 0) {
-    console.warn('[Consumo] No hay manzanas en el área visible.')
-    return []
-  }
-
-  if (objectIds.length > MAX_VISIBLE_FEATURES) {
-    throw new Error(
-      `Hay ${objectIds.length} manzanas en el área visible. Acérquese en el mapa para consultar un área menor.`
+    const missingIds = objectIds.filter(
+      oid => !geometryCache.current.has(Number(oid))
     )
+
+    for (let i = 0; i < missingIds.length; i += BATCH_SIZE) {
+
+      const batch = missingIds.slice(i, i + BATCH_SIZE)
+
+      const geometryQuery = layer.createQuery()
+      geometryQuery.objectIds = batch
+      geometryQuery.outFields = [layer.objectIdField, 'mancodigo']
+      geometryQuery.returnGeometry = true
+      geometryQuery.outSpatialReference = view.spatialReference
+
+      const result = await layer.queryFeatures(geometryQuery)
+
+      result.features.forEach(feature => {
+
+        const oid = Number(
+          feature.attributes[layer.objectIdField]
+        )
+
+        const codman = String(
+          feature.attributes.mancodigo ?? ''
+        )
+
+        if (!Number.isFinite(oid) || !codman || !feature.geometry) {
+          console.warn('[Consumo] Geometría descartada:', {
+            oid,
+            codman,
+            hasGeometry: !!feature.geometry
+          })
+          return
+        }
+
+        geometryCache.current.set(oid, {
+          codman,
+          geometry: feature.geometry
+        })
+      })
+    }
+
+    const result = objectIds
+      .map(oid => {
+        const item = geometryCache.current.get(Number(oid))
+
+        if (!item) return null
+
+        return {
+          oid: Number(oid),
+          codman: item.codman,
+          geometry: item.geometry
+        }
+      })
+      .filter(Boolean) as Array<{
+        oid: number
+        codman: string
+        geometry: __esri.Geometry
+      }>
+
+    return result
   }
-
-  const missingIds = objectIds.filter(
-    oid => !geometryCache.current.has(Number(oid))
-  )
-
-  
-
-  for (let i = 0; i < missingIds.length; i += BATCH_SIZE) {
-
-    const batch = missingIds.slice(i, i + BATCH_SIZE)
-
-    const geometryQuery = layer.createQuery()
-    geometryQuery.objectIds = batch
-    geometryQuery.outFields = [layer.objectIdField,'mancodigo']
-    geometryQuery.returnGeometry = true
-    geometryQuery.outSpatialReference = view.spatialReference
-
-   
-
-    const result = await layer.queryFeatures(geometryQuery)
-
-   
-
-
-result.features.forEach(feature => {
-
-  const oid = Number(
-    feature.attributes[layer.objectIdField]
-  )
-
-  const codman = String(
-    feature.attributes.mancodigo ?? ''
-  )
-
-  if (!Number.isFinite(oid) || !codman || !feature.geometry) {
-    console.warn('[Consumo] Geometría descartada:', {
-      oid,
-      codman,
-      hasGeometry: !!feature.geometry
-    })
-    return
-  }
-
-  geometryCache.current.set(oid, {
-    codman,
-    geometry: feature.geometry
-  })
-})
-
-
-
-
-  }
-
-  const result = objectIds
-    .map(oid => {
-      const item = geometryCache.current.get(Number(oid))
-
-      if (!item) return null
-
-      return {
-        oid: Number(oid),
-        codman: item.codman,
-        geometry: item.geometry
-      }
-    })
-    .filter(Boolean) as Array<{
-      oid: number
-      codman: string
-      geometry: __esri.Geometry
-    }>
-
-
-
-  return result
-}
-
 
   // ---------------------------------------------------------
   // Consultar consumo para las manzanas visibles
   // ---------------------------------------------------------
 
-  
-const getConsumos = async (
-  layer: __esri.FeatureLayer,
-  codigos: string[],
-  selectedPeriod: string
-): Promise<Map<string, Consumo>> => {
+  const getConsumos = async (
+    layer: __esri.FeatureLayer,
+    codigos: string[],
+    selectedPeriod: string
+  ): Promise<Map<string, Consumo>> => {
 
-  const consumoMap = new Map<string, Consumo>()
-  const uniqueCodes = Array.from(new Set(codigos))
+    const consumoMap = new Map<string, Consumo>()
+    const uniqueCodes = Array.from(new Set(codigos))
 
- 
+    if (uniqueCodes.length === 0) {
+      console.warn('[Consumo] No hay códigos para consultar.')
+      return consumoMap
+    }
 
-  if (uniqueCodes.length === 0) {
-    console.warn('[Consumo] No hay códigos para consultar.')
+    for (let i = 0; i < uniqueCodes.length; i += BATCH_SIZE) {
+
+      const batch = uniqueCodes.slice(i, i + BATCH_SIZE)
+
+      const inValues = batch
+        .map(code => `'${code.replace(/'/g, "''")}'`)
+        .join(',')
+
+      const query = layer.createQuery()
+
+      query.where =
+        `periodo = '${selectedPeriod}' AND codman IN (${inValues})`
+
+      query.outFields = [
+        'codman',
+        'periodo',
+        'consumo_promedio',
+        'consumo_minimo',
+        'consumo_maximo',
+        'cantidad_cuentas'
+      ]
+
+      query.returnGeometry = false
+
+      const result = await layer.queryFeatures(query)
+
+      result.features.forEach(feature => {
+
+        const attributes = feature.attributes
+        const codman = String(attributes.codman)
+
+        if (consumoMap.has(codman)) return
+
+        consumoMap.set(codman, {
+          consumo_promedio: Number(attributes.consumo_promedio),
+          consumo_minimo: Number(attributes.consumo_minimo),
+          consumo_maximo: Number(attributes.consumo_maximo),
+          cantidad_cuentas: Number(attributes.cantidad_cuentas)
+        })
+      })
+    }
+
     return consumoMap
   }
-
-  for (let i = 0; i < uniqueCodes.length; i += BATCH_SIZE) {
-
-    const batch = uniqueCodes.slice(i, i + BATCH_SIZE)
-
-    const inValues = batch
-      .map(code => `'${code.replace(/'/g, "''")}'`)
-      .join(',')
-
-    const query = layer.createQuery()
-
-    query.where =
-      `periodo = '${selectedPeriod}' AND codman IN (${inValues})`
-
-    query.outFields = [
-      'codman',
-      'periodo',
-      'consumo_promedio',
-      'consumo_minimo',
-      'consumo_maximo',
-      'cantidad_cuentas'
-    ]
-
-    query.returnGeometry = false
-
-    
-
-    const result = await layer.queryFeatures(query)
-
-    
-
-    result.features.forEach(feature => {
-
-      const attributes = feature.attributes
-      const codman = String(attributes.codman)
-
-      if (consumoMap.has(codman)) return
-
-      consumoMap.set(codman, {
-        consumo_promedio: Number(attributes.consumo_promedio),
-        consumo_minimo: Number(attributes.consumo_minimo),
-        consumo_maximo: Number(attributes.consumo_maximo),
-        cantidad_cuentas: Number(attributes.cantidad_cuentas)
-      })
-    })
-  }
-
-  
-
-  return consumoMap
-}
-
 
   // ---------------------------------------------------------
   // Construir Graphics y dibujar en el mapa
   // ---------------------------------------------------------
 
   const drawGraphics = (
-  manzanas: Array<{
-    oid: number
-    codman: string
-    geometry: __esri.Geometry
-  }>,
-  consumos: Map<string, Consumo>
-) => {
+    manzanas: Array<{
+      oid: number
+      codman: string
+      geometry: __esri.Geometry
+    }>,
+    consumos: Map<string, Consumo>
+  ) => {
 
-  const graphicsLayer = graphicsLayerRef.current
+    const graphicsLayer = graphicsLayerRef.current
 
-  if (!graphicsLayer) return
+    if (!graphicsLayer) return
 
-  const configuracion = obtenerConfiguracion(servicio, clase)
+    const configuracion = obtenerConfiguracion(servicio, clase)
 
-  const unidad = configuracion.unidad
-  const limites = configuracion.limites
+    const unidad = configuracion.unidad
+    const limites = configuracion.limites
 
-  const graphics: __esri.Graphic[] = []
+    const graphics: __esri.Graphic[] = []
 
-  manzanas.forEach(manzana => {
+    manzanas.forEach(manzana => {
 
-    const consumo = consumos.get(manzana.codman)
+      const consumo = consumos.get(manzana.codman)
 
-	let color = [0, 0, 0, 0]
-	let tieneInformacion = false
+      let color = [0, 0, 0, 0]
+      let tieneInformacion = false
 
-	if (
-	  consumo &&
-	  Number.isFinite(consumo.consumo_promedio)
-	) {
+      if (
+        consumo &&
+        Number.isFinite(consumo.consumo_promedio)
+      ) {
 
-	  const indice = obtenerIndiceRango(
-		consumo.consumo_promedio,
-		limites
-	  )
+        const indice = obtenerIndiceRango(
+          consumo.consumo_promedio,
+          limites
+        )
 
-	  if (indice >= 0) {
-		color = COLORES_RANGOS[indice]
-		tieneInformacion = true
-	  }
-	}
-
-    const graphic = new Graphic({
-
-      geometry: manzana.geometry,
-
-      attributes: {
-        codman: manzana.codman,
-        periodo,
-        servicio,
-        clase,
-        unidad,
-
-        consumo_promedio:
-          consumo?.consumo_promedio ?? null,
-
-        consumo_minimo:
-          consumo?.consumo_minimo ?? null,
-
-        consumo_maximo:
-          consumo?.consumo_maximo ?? null,
-
-        cantidad_cuentas:
-          consumo?.cantidad_cuentas ?? null
-      },
-
-      symbol: {
-	  type: 'simple-fill',
-
-	 
-	  color: tieneInformacion
-		? color
-		: [0, 0, 0, 0],
-
-	  outline: {
-		color: tieneInformacion
-		  ? [100, 100, 100, 120]
-		  : [120, 120, 120, 220],
-
-		width: tieneInformacion ? 0.35 : 0.7
-	  }
-
-	} as any,
-
-      popupTemplate: {
-
-        title: 'Manzana {codman}',
-
-        content: [
-          {
-            type: 'fields',
-            fieldInfos: [
-              {
-                fieldName: 'periodo',
-                label: 'Periodo'
-              },
-              {
-                fieldName: 'servicio',
-                label: 'Servicio'
-              },
-              {
-                fieldName: 'clase',
-                label: 'Clase de servicio'
-              },
-              {
-                fieldName: 'consumo_promedio',
-                label: `Consumo promedio (${unidad})`,
-                format: {
-                  digitSeparator: true,
-                  places: 2
-                }
-              },
-              {
-                fieldName: 'consumo_minimo',
-                label: `Consumo mínimo (${unidad})`,
-                format: {
-                  digitSeparator: true,
-                  places: 2
-                }
-              },
-              {
-                fieldName: 'consumo_maximo',
-                label: `Consumo máximo (${unidad})`,
-                format: {
-                  digitSeparator: true,
-                  places: 2
-                }
-              },
-              {
-                fieldName: 'cantidad_cuentas',
-                label: 'Cantidad de cuentas',
-                format: {
-                  digitSeparator: true,
-                  places: 0
-                }
-              }
-            ]
-          }
-        ]
+        if (indice >= 0) {
+          color = COLORES_RANGOS[indice]
+          tieneInformacion = true
+        }
       }
+
+      const graphic = new Graphic({
+
+        geometry: manzana.geometry,
+
+        attributes: {
+          codman: manzana.codman,
+          periodo,
+          servicio,
+          clase,
+          unidad,
+
+          consumo_promedio:
+            consumo?.consumo_promedio ?? null,
+
+          consumo_minimo:
+            consumo?.consumo_minimo ?? null,
+
+          consumo_maximo:
+            consumo?.consumo_maximo ?? null,
+
+          cantidad_cuentas:
+            consumo?.cantidad_cuentas ?? null
+        },
+
+        symbol: {
+          type: 'simple-fill',
+
+          color: tieneInformacion
+            ? color
+            : [0, 0, 0, 0],
+
+          outline: {
+            color: tieneInformacion
+              ? [100, 100, 100, 120]
+              : [120, 120, 120, 220],
+
+            width: tieneInformacion ? 0.35 : 0.7
+          }
+
+        } as any,
+
+        popupTemplate: {
+
+          title: 'Manzana {codman}',
+
+          content: [
+            {
+              type: 'fields',
+              fieldInfos: [
+                {
+                  fieldName: 'periodo',
+                  label: 'Periodo'
+                },
+                {
+                  fieldName: 'servicio',
+                  label: 'Servicio'
+                },
+                {
+                  fieldName: 'clase',
+                  label: 'Clase de servicio'
+                },
+                {
+                  fieldName: 'consumo_promedio',
+                  label: `Consumo promedio (${unidad})`,
+                  format: {
+                    digitSeparator: true,
+                    places: 2
+                  }
+                },
+                {
+                  fieldName: 'consumo_minimo',
+                  label: `Consumo mínimo (${unidad})`,
+                  format: {
+                    digitSeparator: true,
+                    places: 2
+                  }
+                },
+                {
+                  fieldName: 'consumo_maximo',
+                  label: `Consumo máximo (${unidad})`,
+                  format: {
+                    digitSeparator: true,
+                    places: 2
+                  }
+                },
+                {
+                  fieldName: 'cantidad_cuentas',
+                  label: 'Cantidad de cuentas',
+                  format: {
+                    digitSeparator: true,
+                    places: 0
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      })
+
+      graphics.push(graphic)
     })
 
-    graphics.push(graphic)
-  })
+    graphicsLayer.removeAll()
+    graphicsLayer.addMany(graphics)
 
-  graphicsLayer.removeAll()
-  graphicsLayer.addMany(graphics)
+    setTotalManzanas(manzanas.length)
 
-  setTotalManzanas(manzanas.length)
-
-  setMensaje(
-    `Periodo ${periodo}: ${manzanas.length} manzanas consultadas, ` +
-    `${consumos.size} con consumo y ` +
-    `${manzanas.length - consumos.size} sin información.`
-  )
-}
+    setMensaje(
+      `Periodo ${periodo}: ${manzanas.length} manzanas consultadas, ` +
+      `${consumos.size} con consumo y ` +
+      `${manzanas.length - consumos.size} sin información.`
+    )
+  }
 
   // ---------------------------------------------------------
   // Actualizar visualización
   // ---------------------------------------------------------
 
-  
-const refreshMap = useCallback(async () => {
+  const refreshMap = useCallback(async () => {
 
- 
+    if (!jimuMapView || !periodo) return
 
-  if (!jimuMapView || !periodo) return
-
-  if (!manzanaLayerRef.current || !tablaLayerRef.current) {
-    setMensaje('Las capas de consulta todavía no están inicializadas.')
-    return
-  }
-
-  if (!graphicsLayerRef.current) {
-    setMensaje('La capa gráfica todavía no está inicializada.')
-    return
-  }
-
-  const currentRequest = ++requestId.current
-
-  try {
-
-    setCargando(true)
-    setMensaje('Validando autenticación...')
-
-    await esriId.getCredential(SERVICE_URL)
-
-    if (currentRequest !== requestId.current) return
-
-    const view = jimuMapView.view as __esri.MapView
-
-    setMensaje('Consultando manzanas visibles...')
-
-    const manzanas = await getVisibleManzanas(
-      manzanaLayerRef.current,
-      view,
-      uplSeleccionada,
-      upls
-    )
-
-    if (currentRequest !== requestId.current) return
-
-    
-
-    if (manzanas.length === 0) {
-      graphicsLayerRef.current.removeAll()
-      setTotalManzanas(0)
-      setMensaje('No se encontraron manzanas en el área visible.')
+    if (!manzanaLayerRef.current || !tablaLayerRef.current) {
+      setMensaje('Las capas de consulta todavía no están inicializadas.')
       return
     }
 
-    const codigos = manzanas.map(m => m.codman)
+    if (!graphicsLayerRef.current) {
+      setMensaje('La capa gráfica todavía no está inicializada.')
+      return
+    }
 
-    setMensaje('Consultando información de consumo...')
+    const currentRequest = ++requestId.current
 
-    const consumos = await getConsumos(
-      tablaLayerRef.current,
-      codigos,
-      periodo
-    )
-	
-	if (currentRequest !== requestId.current) return
-    drawGraphics(manzanas, consumos)
+    try {
 
-  } catch (error) {
+      setCargando(true)
+      setMensaje('Validando autenticación...')
 
-    console.error('[Consumo] Error actualizando el mapa:', error)
+      await esriId.getCredential(SERVICE_URL)
 
-    if (currentRequest === requestId.current) {
-      setMensaje(
-        error instanceof Error
-          ? error.message
-          : 'Error de autenticación o consulta.'
+      if (currentRequest !== requestId.current) return
+
+      const view = jimuMapView.view as __esri.MapView
+
+      setMensaje('Consultando manzanas visibles...')
+
+      const manzanas = await getVisibleManzanas(
+        manzanaLayerRef.current,
+        view,
+        uplSeleccionada,
+        upls
       )
-    }
 
-  } finally {
+      if (currentRequest !== requestId.current) return
 
-    if (currentRequest === requestId.current) {
-      setCargando(false)
-    }
-  }
-
-}, [jimuMapView, periodo, servicio, clase, uplSeleccionada, upls])
-
-
- // ---------------------------------------------------------
-// Actualizar al cambiar periodo, servicio o clase
-// ---------------------------------------------------------
-
-useEffect(() => {
-
-  if (!periodo || !jimuMapView) return
-
-  void refreshMap()
-
-}, [refreshMap, periodo, jimuMapView])
- 
-// ---------------------------------------------------------
-// Reproducción temporal
-// ---------------------------------------------------------
-
-useEffect(() => {
-
-  if (
-    !reproduciendo ||
-    periodos.length === 0 ||
-    cargando
-  ) {
-    return
-  }
-
-  const timer = window.setTimeout(() => {
-
-    setPeriodo(current => {
-
-      const index = periodos.indexOf(current)
-
-      if (index < 0 || index >= periodos.length - 1) {
-        setReproduciendo(false)
-        return periodos[periodos.length - 1]
+      if (manzanas.length === 0) {
+        graphicsLayerRef.current.removeAll()
+        setTotalManzanas(0)
+        setMensaje('No se encontraron manzanas en el área visible.')
+        return
       }
 
-      return periodos[index + 1]
-    })
+      const codigos = manzanas.map(m => m.codman)
 
-  }, 3500)
+      setMensaje('Consultando información de consumo...')
 
-  return () => window.clearTimeout(timer)
+      const consumos = await getConsumos(
+        tablaLayerRef.current,
+        codigos,
+        periodo
+      )
 
-}, [reproduciendo, periodos, cargando])
+      if (currentRequest !== requestId.current) return
+      drawGraphics(manzanas, consumos)
+
+    } catch (error) {
+
+      console.error('[Consumo] Error actualizando el mapa:', error)
+
+      if (currentRequest === requestId.current) {
+        setMensaje(
+          error instanceof Error
+            ? error.message
+            : 'Error de autenticación o consulta.'
+        )
+      }
+
+    } finally {
+
+      if (currentRequest === requestId.current) {
+        setCargando(false)
+      }
+    }
+
+  }, [jimuMapView, periodo, servicio, clase, uplSeleccionada, upls])
+
+
+  // ---------------------------------------------------------
+  // Actualizar al cambiar periodo, servicio o clase
+  // ---------------------------------------------------------
+
+  useEffect(() => {
+
+    if (!periodo || !jimuMapView) return
+
+    void refreshMap()
+
+  }, [refreshMap, periodo, jimuMapView])
+
+  // ---------------------------------------------------------
+  // Reproducción temporal
+  // ---------------------------------------------------------
+
+  useEffect(() => {
+
+    if (
+      !reproduciendo ||
+      periodos.length === 0 ||
+      cargando
+    ) {
+      return
+    }
+
+    const timer = window.setTimeout(() => {
+
+      setPeriodo(current => {
+
+        const index = periodos.indexOf(current)
+
+        if (index < 0 || index >= periodos.length - 1) {
+          setReproduciendo(false)
+          return periodos[periodos.length - 1]
+        }
+
+        return periodos[index + 1]
+      })
+
+    }, 3500)
+
+    return () => window.clearTimeout(timer)
+
+  }, [reproduciendo, periodos, cargando])
 
   // ---------------------------------------------------------
   // Formato del periodo YYYYMM
@@ -989,54 +993,54 @@ useEffect(() => {
     return `${months[month - 1] ?? value} ${year}`
   }
 
-// ---------------------------------------------------------
-// Cambiar UPL, acercar el mapa y actualizar la información
-// ---------------------------------------------------------
+  // ---------------------------------------------------------
+  // Cambiar UPL, acercar el mapa y actualizar la información
+  // ---------------------------------------------------------
 
-const handleUplChange = async (codigo: string) => {
+  const handleUplChange = async (codigo: string) => {
 
-  setReproduciendo(false)
+    setReproduciendo(false)
 
-  if (codigo !== 'TODAS' && jimuMapView) {
+    if (codigo !== 'TODAS' && jimuMapView) {
 
-    const upl = upls.find(
-      item => item.codigo === codigo
-    )
+      const upl = upls.find(
+        item => item.codigo === codigo
+      )
 
-    if (upl?.geometry?.extent) {
+      if (upl?.geometry?.extent) {
 
-      try {
+        try {
 
-        await projection.load()
+          await projection.load()
 
-        const view = jimuMapView.view as __esri.MapView
+          const view = jimuMapView.view as __esri.MapView
 
-        const extentMapa = projection.project(
-          upl.geometry.extent,
-          view.spatialReference
-        ) as __esri.Extent | null
+          const extentMapa = projection.project(
+            upl.geometry.extent,
+            view.spatialReference
+          ) as __esri.Extent | null
 
-        if (extentMapa) {
-          await view.goTo(
-            extentMapa.expand(1.20),
-            { duration: 800 }
+          if (extentMapa) {
+            await view.goTo(
+              extentMapa.expand(1.20),
+              { duration: 800 }
+            )
+          }
+
+        } catch (error) {
+
+          console.error(
+            '[Consumo][UPL] Error al acercar el mapa:',
+            error
           )
+
         }
-
-      } catch (error) {
-
-        console.error(
-          '[Consumo][UPL] Error al acercar el mapa:',
-          error
-        )
-
       }
     }
+
+    setUplSeleccionada(codigo)
   }
 
- 
-  setUplSeleccionada(codigo)
-}
   // ---------------------------------------------------------
   // Render del widget
   // ---------------------------------------------------------
@@ -1062,11 +1066,11 @@ const handleUplChange = async (codigo: string) => {
           <label>Unidad de Planeamiento Local</label>
 
           <select
-			  value={uplSeleccionada}
-			  onChange={e => {
-				void handleUplChange(e.target.value)
-			  }}
-			>
+            value={uplSeleccionada}
+            onChange={e => {
+              void handleUplChange(e.target.value)
+            }}
+          >
             <option value="TODAS">Todas las UPL</option>
 
             {upls.map(upl => (
@@ -1089,14 +1093,12 @@ const handleUplChange = async (codigo: string) => {
           <select
             value={servicio}
             onChange={e => {
-              setReproduciendo(false)
-              setServicio(e.target.value as Servicio)
+              handleServicioChange(e.target.value as Servicio)
             }}
           >
-            
             <option value="energia">Energía eléctrica</option>
             <option value="gas">Gas natural</option>
-			<option value="acueducto">Acueducto</option>
+            <option value="acueducto">Acueducto</option>
           </select>
 
         </div>
@@ -1112,8 +1114,11 @@ const handleUplChange = async (codigo: string) => {
               setClase(e.target.value as Clase)
             }}
           >
-            <option value="residencial">Residencial</option>
-            <option value="comercial">Comercial</option>
+            {clasesDisponibles.map(c => (
+              <option key={c} value={c}>
+                {ETIQUETAS_CLASE[c]}
+              </option>
+            ))}
           </select>
 
         </div>
@@ -1197,83 +1202,79 @@ const handleUplChange = async (codigo: string) => {
 
         <div className="consumo-legend">
 
-  <strong>Distribución del consumo</strong>
+          <strong>Distribución del consumo</strong>
 
-  <div className="consumo-legend-unit">
-    Unidad: {obtenerConfiguracion(servicio, clase).unidad}
-  </div>
+          <div className="consumo-legend-unit">
+            Unidad: {configuracionActual.unidad}
+          </div>
 
-  {obtenerConfiguracion(servicio, clase).limites.map(
-    (limite, index) => {
+          {configuracionActual.limites.map(
+            (limite, index) => {
 
-      const configuracion = obtenerConfiguracion(servicio, clase)
+              const etiqueta = obtenerEtiquetaRango(
+                configuracionActual.limites,
+                index
+              )
 
-      const etiqueta = obtenerEtiquetaRango(
-        configuracion.limites,
-        index
-      )
+              return (
+                <div className="consumo-legend-item" key={index}>
 
-      return (
-        <div className="consumo-legend-item" key={index}>
+                  <span
+                    className="consumo-color"
+                    style={{
+                      backgroundColor:
+                        `rgba(${COLORES_RANGOS[index][0]},` +
+                        `${COLORES_RANGOS[index][1]},` +
+                        `${COLORES_RANGOS[index][2]},1)`
+                    }}
+                  />
 
-          <span
-            className="consumo-color"
-            style={{
-              backgroundColor:
-                `rgba(${COLORES_RANGOS[index][0]},` +
-                `${COLORES_RANGOS[index][1]},` +
-                `${COLORES_RANGOS[index][2]},1)`
-            }}
-          />
+                  <span>
+                    {etiqueta} {configuracionActual.unidad}
+                  </span>
 
-          <span>
-            {etiqueta} {configuracion.unidad}
-          </span>
+                </div>
+              )
+            }
+          )}
+
+          <div className="consumo-legend-item">
+
+            <span
+              className="consumo-color"
+              style={{
+                backgroundColor:
+                  `rgba(${COLORES_RANGOS[4][0]},` +
+                  `${COLORES_RANGOS[4][1]},` +
+                  `${COLORES_RANGOS[4][2]},1)`
+              }}
+            />
+
+            <span>
+              &gt; {
+                configuracionActual.limites[
+                  configuracionActual.limites.length - 1
+                ]
+              } {configuracionActual.unidad}
+            </span>
+
+          </div>
+
+          <div className="consumo-legend-item">
+
+            <span
+              className="consumo-color"
+              style={{
+                backgroundColor: 'transparent',
+                border: '1px solid rgba(120,120,120,0.9)'
+              }}
+            />
+
+            <span>Sin información</span>
+
+          </div>
 
         </div>
-      )
-    }
-  )}
-
-{}
-<div className="consumo-legend-item">
-
-  <span
-    className="consumo-color"
-    style={{
-      backgroundColor:
-        `rgba(${COLORES_RANGOS[4][0]},` +
-        `${COLORES_RANGOS[4][1]},` +
-        `${COLORES_RANGOS[4][2]},1)`
-    }}
-  />
-
-  <span>
-    &gt; {
-      obtenerConfiguracion(servicio, clase)
-        .limites[
-          obtenerConfiguracion(servicio, clase).limites.length - 1
-        ]
-    } {obtenerConfiguracion(servicio, clase).unidad}
-  </span>
-
-</div>
-
-  <div className="consumo-legend-item">
-
-    <span
-	  className="consumo-color"
-	  style={{
-		backgroundColor: 'transparent',
-		border: '1px solid rgba(120,120,120,0.9)'
-	  }}
-	/>
-
-    <span>Sin información</span>
-
-  </div>
-
-</div>
 
         <div className="consumo-status">
           {cargando ? 'Cargando...' : mensaje}
